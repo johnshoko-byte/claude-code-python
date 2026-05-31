@@ -26,7 +26,28 @@ TOOLS = [
                 "required": ["file_path"],
             },
         },
-    }
+    },
+    {
+        "type": "function",
+        "function": {
+            "name": "Write",
+            "description": "Write content to a file, creating it if it doesn't exist or overwriting it if it does",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {
+                        "type": "string",
+                        "description": "The path of the file to write to",
+                    },
+                    "content": {
+                        "type": "string",
+                        "description": "The content to write to the file",
+                    },
+                },
+                "required": ["file_path", "content"],
+            },
+        },
+    },
 ]
 
 
@@ -41,6 +62,16 @@ def execute_tool(tool_call):
         file_path = arguments["file_path"]
         with open(file_path, "r") as f:
             return f.read()
+
+    elif function_name == "Write":
+        file_path = arguments["file_path"]
+        content = arguments["content"]
+        os.makedirs(os.path.dirname(file_path),
+                    exist_ok=True) if os.path.dirname(file_path) else None
+        with open(file_path, "w") as f:
+            f.write(content)
+        return f"Successfully wrote to {file_path}"
+
     else:
         raise RuntimeError(f"Unknown tool: {function_name}")
 
