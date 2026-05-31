@@ -9,6 +9,41 @@ API_KEY = os.getenv("OPENROUTER_API_KEY")
 BASE_URL = os.getenv("OPENROUTER_BASE_URL",
                      default="https://openrouter.ai/api/v1")
 
+TOOLS = [
+    {
+        "type": "function",
+        "function": {
+            "name": "Read",
+            "description": "Read and return the contents of a file",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "file_path": {
+                        "type": "string",
+                        "description": "The path to the file to read",
+                    }
+                },
+                "required": ["file_path"],
+            },
+        },
+    }
+]
+
+
+def execute_tool(tool_call):
+    function_name = tool_call.function.name
+    arguments = json.loads(tool_call.function.arguments)
+
+    print(
+        f"Executing tool: {function_name} with args: {arguments}", file=sys.stderr)
+
+    if function_name == "Read":
+        file_path = arguments["file_path"]
+        with open(file_path, "r") as f:
+            return f.read()
+    else:
+        raise RuntimeError(f"Unknown tool: {function_name}")
+
 
 def main():
     p = argparse.ArgumentParser()
@@ -20,49 +55,37 @@ def main():
 
     client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
 
-    chat = client.chat.completions.create(
-        model="anthropic/claude-haiku-4.5",
-        messages=[{"role": "user", "content": args.p}],
-        tools=[
-            {
-                "type": "function",
-                "function": {
-                    "name": "Read",
-                    "description": "Read and return the contents of a file",
-                    "parameters": {
-                        "type": "object",
-                        "properties": {
-                            "file_path": {
-                                "type": "string",
-                                "description": "The path to the file to read",
-                            }
-                        },
-                        "required": ["file_path"],
-                    },
-                },
-            }
-        ],
-    )
-    if not chat.choices or len(chat.choices) == 0:
-        raise RuntimeError("no choices in response")
+    messages = [{"role": "user", "content": args.p}]
 
-    message = chat.choices[0].message
+    while True:
+        chat = client.chat.completions.create(
+            model="anthropic/claude-haiku-4.5",
+            messages=messages,
+            tools=TOOLS,
+        )
 
-    # If the model made tool calls, execute the first one
-    if message.tool_calls:
-        tool_call = message.tool_calls[0]
-        function_name = tool_call.function.name
-        arguments = json.loads(tool_call.function.arguments)
+        if not chat.choices:
+            raise RuntimeError("No choices in response")
 
-        if function_name == "Read":
-            file_path = arguments["file_path"]
-            with open(file_path, "r") as f:
-                print(f.read(), end="")
-        else:
-            raise RuntimeError(f"Unknown tool: {function_name}")
-    else:
-        # No tool calls — print the text response
-        print(message.content)
+        choice = chat.choices[0]
+        message = choice.message
+
+        # Append assistant message to history
+        messages.append(message)
+
+        # Stop if no tool calls or finish_reason is "stop"
+        if not message.tool_calls or choice.finish_reason == "stop":
+            print(message.content)
+            break
+
+        # Execute each tool call and append results
+        for tool_call in message.tool_calls:
+            result = execute_tool(tool_call)
+            messages.append({
+                "role": "tool",
+                "tool_call_id": tool_call.id,
+                "content": result,
+            })
 
 
 if __name__ == "__main__":
