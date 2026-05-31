@@ -1,34 +1,57 @@
-[![progress-banner](https://backend.codecrafters.io/progress/claude-code/777df249-c0ee-41c7-8f5c-64c3d8aebda1)](https://app.codecrafters.io/users/johnshoko-byte?r=2qF)
+# AI Coding Agent
 
-This is a starting point for Python solutions to the
-["Build Your own Claude Code" Challenge](https://codecrafters.io/challenges/claude-code).
+A minimal command-line AI agent that uses [OpenRouter](https://openrouter.ai) to run an LLM with tool access. Given a prompt, it loops until the task is complete — reading files, writing files, and running shell commands as needed.
 
-Claude Code is an AI coding assistant that uses Large Language Models (LLMs) to
-understand code and perform actions through tool calls. In this challenge,
-you'll build your own Claude Code from scratch by implementing an LLM-powered
-coding assistant.
+## How it works
 
-Along the way you'll learn about HTTP RESTful APIs, OpenAI-compatible tool
-calling, agent loop, and how to integrate multiple tools into an AI assistant.
+The agent runs a loop:
 
-**Note**: If you're viewing this repo on GitHub, head over to
-[codecrafters.io](https://codecrafters.io) to try the challenge.
+1. Sends the conversation history to the model
+2. If the model requests a tool, executes it and feeds the result back
+3. Repeats until the model responds with no tool calls, then prints the final answer
 
-# Passing the first stage
+## Tools
 
-The entry point for your `claude-code` implementation is in `app/main.py`. Study
-and uncomment the relevant code, and submit to pass the first stage:
+| Tool | Description |
+|------|-------------|
+| `Read` | Read the contents of a file |
+| `Write` | Create or overwrite a file |
+| `Bash` | Execute a shell command |
 
-```sh
-codecrafters submit
+## Setup
+
+```bash
+pip install openai
+export OPENROUTER_API_KEY=your_key_here
 ```
 
-# Stage 2 & beyond
+## Usage
 
-Note: This section is for stages 2 and beyond.
+```bash
+python solution.py -p "your prompt here"
+```
 
-1. Ensure you have `uv` installed locally.
-2. Run `./your_program.sh` to run your program, which is implemented in
-   `app/main.py`.
-3. Run `codecrafters submit` to submit your solution to CodeCrafters. Test
-   output will be streamed to your terminal.
+### Examples
+
+```bash
+# Read a file and answer a question about it
+python solution.py -p "What is the expiry period in README.md? Number only."
+
+# Create a file based on instructions
+python solution.py -p "Read README.md and create the required file."
+
+# Delete a file
+python solution.py -p "Delete README_old.md"
+
+# Multi-step task
+python solution.py -p "Read app/main.py, fix any bugs, and save the result."
+```
+
+## Configuration
+
+| Environment variable | Default | Description |
+|----------------------|---------|-------------|
+| `OPENROUTER_API_KEY` | — | Required. Your OpenRouter API key |
+| `OPENROUTER_BASE_URL` | `https://openrouter.ai/api/v1` | API base URL |
+
+The model is set to `anthropic/claude-haiku-4.5` in `solution.py`.
