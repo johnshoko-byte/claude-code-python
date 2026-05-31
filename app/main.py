@@ -1,3 +1,5 @@
+"""Minimal AI coding agent using OpenRouter."""
+
 import argparse
 import json
 import os
@@ -9,6 +11,7 @@ from openai import OpenAI
 API_KEY = os.getenv("OPENROUTER_API_KEY")
 BASE_URL = os.getenv("OPENROUTER_BASE_URL",
                      default="https://openrouter.ai/api/v1")
+MODEL = "anthropic/claude-haiku-4.5"
 
 TOOLS = [
     {
@@ -19,10 +22,7 @@ TOOLS = [
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "file_path": {
-                        "type": "string",
-                        "description": "The path to the file to read",
-                    }
+                    "file_path": {"type": "string", "description": "Path to the file"},
                 },
                 "required": ["file_path"],
             },
@@ -32,18 +32,12 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "Write",
-            "description": "Write content to a file, creating it if it doesn't exist or overwriting it if it does",
+            "description": "Write content to a file, creating or overwriting it",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "file_path": {
-                        "type": "string",
-                        "description": "The path of the file to write to",
-                    },
-                    "content": {
-                        "type": "string",
-                        "description": "The content to write to the file",
-                    },
+                    "file_path": {"type": "string", "description": "Path of the file to write"},
+                    "content": {"type": "string", "description": "Content to write"},
                 },
                 "required": ["file_path", "content"],
             },
@@ -53,14 +47,11 @@ TOOLS = [
         "type": "function",
         "function": {
             "name": "Bash",
-            "description": "Execute a shell command",
+            "description": "Execute a shell command and return its output",
             "parameters": {
                 "type": "object",
                 "properties": {
-                    "command": {
-                        "type": "string",
-                        "description": "The command to execute",
-                    }
+                    "command": {"type": "string", "description": "Shell command to run"},
                 },
                 "required": ["command"],
             },
@@ -69,80 +60,63 @@ TOOLS = [
 ]
 
 
-def execute_tool(tool_call):
-    function_name = tool_call.function.name
-    arguments = json.loads(tool_call.function.arguments)
+def execute_tool(tool_call) -> str:
+    name = tool_call.function.name
+    args = json.loads(tool_call.function.arguments)
+    print(f"[tool] {name} {args}", file=sys.stderr)
 
-    print(
-        f"Executing tool: {function_name} with args: {arguments}", file=sys.stderr)
-
-    if function_name == "Read":
-        file_path = arguments["file_path"]
-        with open(file_path, "r") as f:
+    if name == "Read":
+        with open(args["file_path"]) as f:
             return f.read()
 
-    elif function_name == "Write":
-        file_path = arguments["file_path"]
-        content = arguments["content"]
-        if os.path.dirname(file_path):
-            os.makedirs(os.path.dirname(file_path), exist_ok=True)
-        with open(file_path, "w") as f:
-            f.write(content)
-        return f"Successfully wrote to {file_path}"
+    if name == "Write":
+        path = args["file_path"]
+        parent = os.path.dirname(path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        with open(path, "w") as f:
+            f.write(args["content"])
+        return f"Wrote {path}"
 
-    elif function_name == "Bash":
-        command = arguments["command"]
-        result = subprocess.run(
-            command,
-            shell=True,
-            capture_output=True,
-            text=True,
-        )
-        output = result.stdout
-        if result.stderr:
-            output += result.stderr
-        if not output and result.returncode != 0:
-            output = f"Command failed with exit code {result.returncode}"
-        return output or ""
+    if name == "Bash":
+        proc = subprocess.run(
+            args["command"], shell=True, capture_output=True, text=True)
+        output = proc.stdout + proc.stderr
+        if not output and proc.returncode != 0:
+            output = f"Exit code {proc.returncode}"
+        return output
 
-    else:
-        raise RuntimeError(f"Unknown tool: {function_name}")
+    raise ValueError(f"Unknown tool: {name}")
 
 
 def main():
-    p = argparse.ArgumentParser()
-    p.add_argument("-p", required=True)
-    args = p.parse_args()
+    parser = argparse.ArgumentParser(
+        description="Run an AI agent with a prompt.")
+    parser.add_argument("-p", metavar="PROMPT",
+                        required=True, help="User prompt")
+    args = parser.parse_args()
 
     if not API_KEY:
-        raise RuntimeError("OPENROUTER_API_KEY is not set")
+        sys.exit("Error: OPENROUTER_API_KEY is not set")
 
     client = OpenAI(api_key=API_KEY, base_url=BASE_URL)
-
     messages = [{"role": "user", "content": args.p}]
 
     while True:
-        chat = client.chat.completions.create(
-            model="anthropic/claude-haiku-4.5",
-            messages=messages,
-            tools=TOOLS,
-        )
+        response = client.chat.completions.create(
+            model=MODEL, messages=messages, tools=TOOLS)
 
-        if not chat.choices:
-            raise RuntimeError("No choices in response")
+        if not response.choices:
+            sys.exit("Error: no choices in API response")
 
-        choice = chat.choices[0]
+        choice = response.choices[0]
         message = choice.message
-
-        # Append assistant message to history
         messages.append(message)
 
-        # Stop if no tool calls or finish_reason is "stop"
         if not message.tool_calls or choice.finish_reason == "stop":
             print(message.content)
             break
 
-        # Execute each tool call and append results
         for tool_call in message.tool_calls:
             result = execute_tool(tool_call)
             messages.append({
