@@ -1,4 +1,5 @@
 import argparse
+import json
 import os
 import sys
 
@@ -24,36 +25,44 @@ def main():
         messages=[{"role": "user", "content": args.p}],
         tools=[
             {
-                "choices": [
-                    {
-                        "index": 0,
-                        "message": {
-                            "role": "assistant",
-                            "content": "null",
-                            "tool_calls": [
-                                {
-                                    "id": "call_abc123",
-                                    "type": "function",
-                                    "function": {
-                                        "name": "Read",
-                                        "arguments": "{\"file_path\": \"/path/to/file.txt\"}"
-                                    }
-                                }
-                            ]
+                "type": "function",
+                "function": {
+                    "name": "Read",
+                    "description": "Read and return the contents of a file",
+                    "parameters": {
+                        "type": "object",
+                        "properties": {
+                            "file_path": {
+                                "type": "string",
+                                "description": "The path to the file to read",
+                            }
                         },
-                        "finish_reason": "tool_calls"
-                    }
-                ]
+                        "required": ["file_path"],
+                    },
+                },
             }
         ],
     )
     if not chat.choices or len(chat.choices) == 0:
         raise RuntimeError("no choices in response")
 
-    # You can use print statements as follows for debugging, they'll be visible when running tests.
-    print("Logs from your program will appear here!", file=sys.stderr)
+    message = chat.choices[0].message
 
-    print(chat.choices[0].message.content)
+    # If the model made tool calls, execute the first one
+    if message.tool_calls:
+        tool_call = message.tool_calls[0]
+        function_name = tool_call.function.name
+        arguments = json.loads(tool_call.function.arguments)
+
+        if function_name == "Read":
+            file_path = arguments["file_path"]
+            with open(file_path, "r") as f:
+                print(f.read(), end="")
+        else:
+            raise RuntimeError(f"Unknown tool: {function_name}")
+    else:
+        # No tool calls — print the text response
+        print(message.content)
 
 
 if __name__ == "__main__":
