@@ -1,6 +1,7 @@
 import argparse
 import json
 import os
+import subprocess
 import sys
 
 from openai import OpenAI
@@ -48,6 +49,23 @@ TOOLS = [
             },
         },
     },
+    {
+        "type": "function",
+        "function": {
+            "name": "Bash",
+            "description": "Execute a shell command",
+            "parameters": {
+                "type": "object",
+                "properties": {
+                    "command": {
+                        "type": "string",
+                        "description": "The command to execute",
+                    }
+                },
+                "required": ["command"],
+            },
+        },
+    },
 ]
 
 
@@ -66,11 +84,26 @@ def execute_tool(tool_call):
     elif function_name == "Write":
         file_path = arguments["file_path"]
         content = arguments["content"]
-        os.makedirs(os.path.dirname(file_path),
-                    exist_ok=True) if os.path.dirname(file_path) else None
+        if os.path.dirname(file_path):
+            os.makedirs(os.path.dirname(file_path), exist_ok=True)
         with open(file_path, "w") as f:
             f.write(content)
         return f"Successfully wrote to {file_path}"
+
+    elif function_name == "Bash":
+        command = arguments["command"]
+        result = subprocess.run(
+            command,
+            shell=True,
+            capture_output=True,
+            text=True,
+        )
+        output = result.stdout
+        if result.stderr:
+            output += result.stderr
+        if not output and result.returncode != 0:
+            output = f"Command failed with exit code {result.returncode}"
+        return output or ""
 
     else:
         raise RuntimeError(f"Unknown tool: {function_name}")
